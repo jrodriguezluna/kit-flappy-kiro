@@ -1,253 +1,253 @@
-# Implementation Plan: Flappy Kiro
+# Implementation Plan
 
 ## Overview
 
-Flappy Kiro is a browser-based endless scroller game built with vanilla JavaScript and HTML5 Canvas. All game logic is embedded inline in a single `index.html` file, with classes organized in dependency order: configuration constants first, then individual subsystems (Ghost, PipeSystem, CollisionSystem, ScoreSystem, AudioSystem, Renderer), and finally the GameEngine that composes them. The implementation follows a bottom-up approach where each module is implemented and tested incrementally.
+Flappy Kiro es un juego de desplazamiento infinito para navegador, hecho con JavaScript puro y HTML5 Canvas. Toda la lógica del juego va incrustada en un único archivo `index.html`, con las clases organizadas por orden de dependencia: primero las constantes de configuración, después los subsistemas individuales (Ghost, PipeSystem, CollisionSystem, ScoreSystem, AudioSystem, Renderer) y, por último, el GameEngine que los compone. La implementación sigue un enfoque ascendente en el que cada módulo se implementa y se prueba de forma incremental.
 
-Property-based tests using `fast-check` validate the 14 correctness properties from the design document. Unit tests cover rendering behavior and specific examples. Integration tests verify side-effect operations (localStorage, Audio, Canvas) using mocks. All tests run via Vitest and live in `test/flappy-kiro.test.js`, with shared mocks in `test/setup.js`.
+Las pruebas basadas en propiedades con `fast-check` validan las 14 propiedades de corrección del documento de diseño. Las pruebas unitarias cubren el comportamiento de renderizado y ejemplos concretos. Las pruebas de integración verifican las operaciones con efectos secundarios (localStorage, Audio, Canvas) mediante mocks. Todas las pruebas se ejecutan con Vitest y se encuentran en `test/flappy-kiro.test.js`, con los mocks compartidos en `test/setup.js`.
 
 ## Tasks
 
-- [ ] 1. Set up project structure and test infrastructure
-  - [ ] 1.1 Create package.json with dev dependencies and test scripts
-    - Add `vitest` and `fast-check` as devDependencies
-    - Add `"test": "vitest run --passWithNoTests"` script for single-execution test runs (the `--passWithNoTests` flag lets checkpoints pass when optional test tasks are skipped)
-    - Configure Vitest to use jsdom environment (for DOM, Canvas, localStorage APIs)
+- [ ] 1. Configurar la estructura del proyecto y la infraestructura de pruebas
+  - [ ] 1.1 Crear package.json con las dependencias de desarrollo y los scripts de prueba
+    - Añadir `vitest` y `fast-check` como devDependencies
+    - Añadir el script `"test": "vitest run --passWithNoTests"` para ejecuciones únicas de las pruebas (la opción `--passWithNoTests` permite que los puntos de control pasen cuando se omiten las tareas de prueba opcionales)
+    - Configurar Vitest para usar el entorno jsdom (para las APIs de DOM, Canvas y localStorage)
     - _Requirements: 9.1_
-  - [ ] 1.2 Create test/setup.js with mocks and class loader
-    - Mock `CanvasRenderingContext2D` methods (fillRect, drawImage, fillText, arc, beginPath, etc.) as no-op spies
-    - Mock `localStorage` with getItem/setItem/removeItem backed by a plain object
-    - Mock `HTMLAudioElement` with configurable `play()` that can succeed or throw
-    - Create a helper function that reads `index.html`, extracts the inline `<script>` content, evaluates it in the test context (with mocks installed), and returns access to the global classes (Ghost, PipeSystem, CollisionSystem, ScoreSystem, AudioSystem, Renderer, GameEngine, CONFIG, GameState)
+  - [ ] 1.2 Crear test/setup.js con los mocks y el cargador de clases
+    - Simular con espías sin operación los métodos de `CanvasRenderingContext2D` (fillRect, drawImage, fillText, arc, beginPath, etc.)
+    - Simular `localStorage` con getItem/setItem/removeItem respaldados por un objeto simple
+    - Simular `HTMLAudioElement` con un `play()` configurable que pueda tener éxito o lanzar una excepción
+    - Crear una función auxiliar que lea `index.html`, extraiga el contenido del `<script>` en línea, lo evalúe en el contexto de prueba (con los mocks instalados) y devuelva acceso a las clases globales (Ghost, PipeSystem, CollisionSystem, ScoreSystem, AudioSystem, Renderer, GameEngine, CONFIG, GameState)
     - _Requirements: 5.5, 6.3_
 
-- [ ] 2. Create HTML structure and configuration constants
-  - [ ] 2.1 Create index.html with HTML structure, canvas element, responsive CSS, and CONFIG constants
-    - Create HTML boilerplate with `<canvas id="gameCanvas" width="800" height="600">` and references to `assets/ghosty.png`, `assets/jump.wav`, `assets/point.wav`, `assets/game_over.wav`
-    - Add CSS for responsive canvas scaling: canvas scales via CSS width/height to fit viewport while preserving 800:600 (4:3) aspect ratio, internal resolution stays 800x600
-    - Define `CONFIG` object inline: canvas dimensions (800x600), ghost params (x=400, y=300, 40x40), physics (GRAVITY=900, JUMP_IMPULSE=-350, MAX_FALL_SPEED=700), pipe params (width=60, capWidth=68, capHeight=20, gapSize=150, gapMinY=75, gapMaxY=225, speed=120, spawnInterval=1.5), storage key "flappyKiroHighScore", cloud positions
-    - Define `GameState` enum: START, PLAYING, GAME_OVER
+- [ ] 2. Crear la estructura HTML y las constantes de configuración
+  - [ ] 2.1 Crear index.html con la estructura HTML, el elemento canvas, el CSS adaptable y las constantes CONFIG
+    - Crear la plantilla HTML con `<canvas id="gameCanvas" width="800" height="600">` y referencias a `assets/ghosty.png`, `assets/jump.wav`, `assets/point.wav`, `assets/game_over.wav`
+    - Añadir CSS para el escalado adaptable del canvas: el canvas se escala mediante el ancho/alto CSS para ajustarse a la ventana conservando la relación de aspecto 800:600 (4:3), mientras la resolución interna se mantiene en 800x600
+    - Definir en línea el objeto `CONFIG`: dimensiones del canvas (800x600), parámetros del fantasma (x=400, y=300, 40x40), física (GRAVITY=900, JUMP_IMPULSE=-350, MAX_FALL_SPEED=700), parámetros de las tuberías (width=60, capWidth=68, capHeight=20, gapSize=150, gapMinY=75, gapMaxY=225, speed=120, spawnInterval=1.5), clave de almacenamiento "flappyKiroHighScore", posiciones de las nubes
+    - Definir la enumeración `GameState`: START, PLAYING, GAME_OVER
     - _Requirements: 1.4, 2.1, 2.2, 3.2, 3.5, 5.4, 8.1, 9.3_
 
-- [ ] 3. Implement Ghost module (player physics)
-  - [ ] 3.1 Implement Ghost class inline in index.html
-    - Constructor: initialize position (x=400, y=300), velocityY=0, width=40, height=40
-    - `reset()`: return to initial position (400, 300) and zero velocity
-    - `applyJump()`: set velocityY to CONFIG.PHYSICS.JUMP_IMPULSE (-350 px/s)
-    - `update(dt)`: apply gravity to velocity (`velocityY += GRAVITY * dt`), clamp to MAX_FALL_SPEED, update position (`y += velocityY * dt`)
-    - `getBoundingBox()`: return `{x, y, width, height}`
+- [ ] 3. Implementar el módulo Ghost (física del jugador)
+  - [ ] 3.1 Implementar la clase Ghost en línea en index.html
+    - Constructor: inicializar la posición (x=400, y=300), velocityY=0, width=40, height=40
+    - `reset()`: volver a la posición inicial (400, 300) y a velocidad cero
+    - `applyJump()`: asignar a velocityY el valor CONFIG.PHYSICS.JUMP_IMPULSE (-350 px/s)
+    - `update(dt)`: aplicar la gravedad a la velocidad (`velocityY += GRAVITY * dt`), limitarla a MAX_FALL_SPEED y actualizar la posición (`y += velocityY * dt`)
+    - `getBoundingBox()`: devolver `{x, y, width, height}`
     - _Requirements: 2.1, 2.2, 2.3_
-  - [ ]* 3.2 Write property test for jump impulse
-    - **Property 1: Jump impulse resets velocity**
+  - [ ]* 3.2 Escribir la prueba de propiedad del impulso de salto
+    - **Property 1: El impulso de salto restablece la velocidad**
     - **Validates: Requirements 2.1**
-    - For any initial velocity, applyJump() sets velocityY to exactly JUMP_IMPULSE
-  - [ ]* 3.3 Write property test for gravity acceleration
-    - **Property 2: Gravity uniformly accelerates**
+    - Para cualquier velocidad inicial, applyJump() asigna a velocityY exactamente JUMP_IMPULSE
+  - [ ]* 3.3 Escribir la prueba de propiedad de la aceleración por gravedad
+    - **Property 2: La gravedad acelera de manera uniforme**
     - **Validates: Requirements 2.2**
-    - For any velocity v and dt, update produces v' = v + GRAVITY * dt (before clamping)
-  - [ ]* 3.4 Write property test for position update
-    - **Property 3: Position update follows velocity**
+    - Para cualquier velocidad v y dt, update produce v' = v + GRAVITY * dt (antes de limitar)
+  - [ ]* 3.4 Escribir la prueba de propiedad de la actualización de posición
+    - **Property 3: La posición se actualiza según la velocidad**
     - **Validates: Requirements 2.3**
-    - For any position y, velocity v, and dt, updated y' = y + v * dt
+    - Para cualquier posición y, velocidad v y dt, la posición actualizada es y' = y + v * dt
 
-- [ ] 4. Implement PipeSystem module (pipe generation and scrolling)
-  - [ ] 4.1 Implement PipeSystem class and PipePair model inline in index.html
-    - `PipePair` model: x (left edge), gapCenterY, gapSize (150), width (60), capWidth (68), capHeight (20), scored (boolean)
-    - Constructor: store canvasWidth and canvasHeight, initialize spawnTimer=0 and empty pipes array
-    - `update(dt)`: move all pipes left by `SPEED * dt`, remove pipes where `x + width < 0`, increment spawnTimer, spawn new pipe when `spawnTimer >= SPAWN_INTERVAL` (1.5s)
-    - `spawnPipePair()`: create PipePair at `x = canvasWidth` with `gapCenterY` randomized in [75, 225], gapSize=150, reset spawnTimer
-    - `getActivePipes()`: return active pipes array
-    - `reset()`: clear pipes array, reset spawnTimer to 0
+- [ ] 4. Implementar el módulo PipeSystem (generación y desplazamiento de tuberías)
+  - [ ] 4.1 Implementar la clase PipeSystem y el modelo PipePair en línea en index.html
+    - Modelo `PipePair`: x (borde izquierdo), gapCenterY, gapSize (150), width (60), capWidth (68), capHeight (20), scored (booleano)
+    - Constructor: guardar canvasWidth y canvasHeight, inicializar spawnTimer=0 y un arreglo de tuberías vacío
+    - `update(dt)`: mover todas las tuberías a la izquierda `SPEED * dt`, eliminar las tuberías donde `x + width < 0`, incrementar spawnTimer y generar una nueva tubería cuando `spawnTimer >= SPAWN_INTERVAL` (1,5 s)
+    - `spawnPipePair()`: crear un PipePair en `x = canvasWidth` con `gapCenterY` aleatorio en [75, 225], gapSize=150, y reiniciar spawnTimer
+    - `getActivePipes()`: devolver el arreglo de tuberías activas
+    - `reset()`: vaciar el arreglo de tuberías y reiniciar spawnTimer a 0
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5_
-  - [ ]* 4.2 Write property test for pipe gap bounds
-    - **Property 5: Pipe gap bounds invariant**
+  - [ ]* 4.2 Escribir la prueba de propiedad de los límites del hueco
+    - **Property 5: Invariante de los límites del hueco de las tuberías**
     - **Validates: Requirements 3.2**
-    - For any generated PipePair, gapCenterY is in [75, 225] and gapSize is exactly 150
-  - [ ]* 4.3 Write property test for pipe movement and lifecycle
-    - **Property 6: Pipe movement and lifecycle**
+    - Para cualquier PipePair generado, gapCenterY está en [75, 225] y gapSize es exactamente 150
+  - [ ]* 4.3 Escribir la prueba de propiedad del movimiento y el ciclo de vida de las tuberías
+    - **Property 6: Movimiento y ciclo de vida de las tuberías**
     - **Validates: Requirements 3.1, 3.3, 3.4**
-    - After update, x' = x - SPEED * dt; pipes with x + width < 0 are removed; new pipes spawn at right edge when timer >= 1.5s
-  - [ ]* 4.4 Write property test for pipe dimensions
-    - **Property 7: Pipe dimensions invariant**
+    - Tras update, x' = x - SPEED * dt; las tuberías con x + width < 0 se eliminan; se generan tuberías nuevas en el borde derecho cuando el temporizador >= 1,5 s
+  - [ ]* 4.4 Escribir la prueba de propiedad de las dimensiones de las tuberías
+    - **Property 7: Invariante de las dimensiones de las tuberías**
     - **Validates: Requirements 3.5**
-    - For any PipePair: body width=60, cap width=68 (wider than body), cap height=20
+    - Para cualquier PipePair: ancho del cuerpo=60, ancho de la tapa=68 (mayor que el cuerpo), alto de la tapa=20
 
-- [ ] 5. Implement CollisionSystem module (AABB intersection)
-  - [ ] 5.1 Implement CollisionSystem class inline in index.html
-    - `static aabbIntersect(boxA, boxB)`: return true if boxes overlap on both x and y axes (separating-axis test)
-    - `static checkGhostPipes(ghostBox, pipes)`: return true if ghost box intersects any pipe's box
-    - `static checkBoundaries(ghostBox, canvas)`: return 'top' if `ghostBox.y <= 0`, return 'bottom' if `ghostBox.y + ghostBox.height >= canvasHeight`, return null otherwise
+- [ ] 5. Implementar el módulo CollisionSystem (intersección AABB)
+  - [ ] 5.1 Implementar la clase CollisionSystem en línea en index.html
+    - `static aabbIntersect(boxA, boxB)`: devolver true si las cajas se solapan en los ejes x e y (prueba del eje de separación)
+    - `static checkGhostPipes(ghostBox, pipes)`: devolver true si la caja del fantasma intersecta con la caja de alguna tubería
+    - `static checkBoundaries(ghostBox, canvas)`: devolver 'top' si `ghostBox.y <= 0`, 'bottom' si `ghostBox.y + ghostBox.height >= canvasHeight`, y null en otro caso
     - _Requirements: 4.1, 4.2, 4.3, 4.4_
-  - [ ]* 5.2 Write property test for boundary detection
-    - **Property 4: Boundary detection correctness**
+  - [ ]* 5.2 Escribir la prueba de propiedad de la detección de límites
+    - **Property 4: Corrección de la detección de límites**
     - **Validates: Requirements 2.4, 4.3, 4.4**
-    - Returns 'top' when y <= 0, 'bottom' when y+height >= 600, null otherwise; boundary-exact positions are violations
-  - [ ]* 5.3 Write property test for AABB collision
-    - **Property 8: AABB collision correctness**
+    - Devuelve 'top' cuando y <= 0, 'bottom' cuando y+height >= 600 y null en otro caso; las posiciones exactamente en el límite son infracciones
+  - [ ]* 5.3 Escribir la prueba de propiedad de la colisión AABB
+    - **Property 8: Corrección de la colisión AABB**
     - **Validates: Requirements 4.1, 4.2**
-    - Returns true iff ghost box overlaps at least one pipe box on both axes simultaneously
+    - Devuelve true si y solo si la caja del fantasma se solapa con al menos una caja de tubería en ambos ejes simultáneamente
 
-- [ ] 6. Implement ScoreSystem module (scoring and localStorage)
-  - [ ] 6.1 Implement ScoreSystem class inline in index.html
-    - Constructor: call `loadHighScore()` to initialize highScore, set currentScore to 0
-    - `reset()`: set currentScore to 0
-    - `checkPipePassed(ghost, pipePair)`: if `ghost.x >= pipePair.x + pipePair.width / 2` and `!pipePair.scored`, mark scored and increment currentScore by 1, return true; otherwise return false
-    - `updateHighScore()`: if `currentScore > highScore`, set `highScore = currentScore` and persist to localStorage under key "flappyKiroHighScore"
-    - `loadHighScore()`: read from localStorage, parse as integer; if NaN, negative, missing, or non-numeric, default to 0
-    - `getCurrentScore()` and `getHighScore()` getters
+- [ ] 6. Implementar el módulo ScoreSystem (puntuación y localStorage)
+  - [ ] 6.1 Implementar la clase ScoreSystem en línea en index.html
+    - Constructor: llamar a `loadHighScore()` para inicializar highScore y poner currentScore en 0
+    - `reset()`: poner currentScore en 0
+    - `checkPipePassed(ghost, pipePair)`: si `ghost.x >= pipePair.x + pipePair.width / 2` y `!pipePair.scored`, marcarla como puntuada, incrementar currentScore en 1 y devolver true; en otro caso devolver false
+    - `updateHighScore()`: si `currentScore > highScore`, asignar `highScore = currentScore` y guardarlo en localStorage bajo la clave "flappyKiroHighScore"
+    - `loadHighScore()`: leer de localStorage y convertir a entero; si es NaN, negativo, inexistente o no numérico, usar 0 por defecto
+    - Getters `getCurrentScore()` y `getHighScore()`
     - _Requirements: 5.1, 5.3, 5.4, 5.5_
-  - [ ]* 6.2 Write property test for score increment on pipe pass
-    - **Property 9: Score increment on pipe pass**
+  - [ ]* 6.2 Escribir la prueba de propiedad del incremento de puntuación al pasar una tubería
+    - **Property 9: Incremento de puntuación al pasar una tubería**
     - **Validates: Requirements 5.1**
-    - When ghost.x >= pipe center, score increments by exactly 1 and pipe is marked scored; each pipe increments at most once
-  - [ ]* 6.3 Write property test for high score maximum
-    - **Property 10: High score is the maximum**
+    - Cuando ghost.x >= centro de la tubería, la puntuación se incrementa exactamente en 1 y la tubería se marca como puntuada; cada tubería incrementa la puntuación como máximo una vez
+  - [ ]* 6.3 Escribir la prueba de propiedad del máximo de la puntuación máxima
+    - **Property 10: La puntuación máxima es el máximo**
     - **Validates: Requirements 5.3**
-    - After updateHighScore(), new high score is max(currentScore, highScore); high score never decreases
-  - [ ]* 6.4 Write property test for high score load validation
-    - **Property 11: High score load validation**
+    - Tras updateHighScore(), la nueva puntuación máxima es max(currentScore, highScore); la puntuación máxima nunca disminuye
+  - [ ]* 6.4 Escribir la prueba de propiedad de la validación de la carga de la puntuación máxima
+    - **Property 11: Validación de la carga de la puntuación máxima**
     - **Validates: Requirements 5.5**
-    - Loaded high score is parsed integer if valid non-negative, or 0 if missing/NaN/negative/non-numeric
+    - La puntuación máxima cargada es el entero analizado si es no negativo y válido, o 0 si falta, es NaN, negativo o no numérico
 
-- [ ] 7. Implement AudioSystem module (sound playback)
-  - [ ] 7.1 Implement AudioSystem class inline in index.html
-    - Constructor: create `Audio` objects for jump, point, and game over sounds from asset paths
-    - `playJump()`: reset `currentTime = 0`, call `play()` in try/catch
-    - `playPoint()`: reset `currentTime = 0`, call `play()` in try/catch
-    - `playGameOver()`: reset `currentTime = 0`, call `play()` in try/catch
-    - All play failures silently caught: no crash, no state change, no error message
+- [ ] 7. Implementar el módulo AudioSystem (reproducción de sonido)
+  - [ ] 7.1 Implementar la clase AudioSystem en línea en index.html
+    - Constructor: crear objetos `Audio` para los sonidos de salto, punto y fin de juego a partir de las rutas de los recursos
+    - `playJump()`: reiniciar `currentTime = 0` y llamar a `play()` dentro de try/catch
+    - `playPoint()`: reiniciar `currentTime = 0` y llamar a `play()` dentro de try/catch
+    - `playGameOver()`: reiniciar `currentTime = 0` y llamar a `play()` dentro de try/catch
+    - Todos los fallos de reproducción se capturan en silencio: sin fallos, sin cambio de estado y sin mensaje de error
     - _Requirements: 6.1, 6.2, 6.3, 6.4_
-  - [ ]* 7.2 Write property test for audio failure resilience
-    - **Property 12: Audio failure resilience**
+  - [ ]* 7.2 Escribir la prueba de propiedad de la resiliencia ante fallos de audio
+    - **Property 12: Resiliencia ante fallos de audio**
     - **Validates: Requirements 6.4**
-    - If AudioSystem.play() throws, GameEngine catches error and continues; state, score, physics unaffected
+    - Si AudioSystem.play() lanza una excepción, GameEngine captura el error y continúa; el estado, la puntuación y la física no se ven afectados
 
-- [ ] 8. Implement Renderer module (canvas drawing)
-  - [ ] 8.1 Implement Renderer class inline in index.html
-    - Constructor: store ctx, canvasWidth, canvasHeight, ghostImage reference
-    - `render(state, ghost, pipes, currentScore, highScore)`: call sub-draw methods in z-order: drawBackground → drawClouds → drawPipePair (each) → drawGhost → drawScoreBar; add state-specific overlays (drawStartScreen or drawGameOverScreen)
-    - `drawBackground()`: fill entire canvas with blue color
-    - `drawClouds()`: draw white circles at fixed CONFIG.CLOUDS positions
-    - `drawPipePair(pipePair)`: draw green body rectangle (60px wide) and green cap rectangle (68px wide, 20px tall) at gap-facing ends of top and bottom pipe segments
-    - `drawGhost(ghost)`: draw ghosty.png sprite at ghost's current position
-    - `drawScoreBar(currentScore, highScore)`: draw dark bar at bottom of canvas with text "Score: X | High: Y"
-    - `drawStartScreen()`: draw Ghost at center, instructions text "Press Space, Click, or Tap to begin"
-    - `drawGameOverScreen()`: draw game over message and restart prompt
+- [ ] 8. Implementar el módulo Renderer (dibujo en el canvas)
+  - [ ] 8.1 Implementar la clase Renderer en línea en index.html
+    - Constructor: guardar ctx, canvasWidth, canvasHeight y la referencia a ghostImage
+    - `render(state, ghost, pipes, currentScore, highScore)`: llamar a los métodos de dibujo en orden de capas: drawBackground → drawClouds → drawPipePair (cada una) → drawGhost → drawScoreBar; añadir las superposiciones propias de cada estado (drawStartScreen o drawGameOverScreen)
+    - `drawBackground()`: rellenar todo el canvas de color azul
+    - `drawClouds()`: dibujar círculos blancos en las posiciones fijas de CONFIG.CLOUDS
+    - `drawPipePair(pipePair)`: dibujar el rectángulo verde del cuerpo (60 px de ancho) y el rectángulo verde de la tapa (68 px de ancho, 20 px de alto) en los extremos que dan al hueco de los segmentos superior e inferior
+    - `drawGhost(ghost)`: dibujar el sprite ghosty.png en la posición actual del fantasma
+    - `drawScoreBar(currentScore, highScore)`: dibujar una barra oscura en la parte inferior del canvas con el texto "Score: X | High: Y"
+    - `drawStartScreen()`: dibujar el Ghost en el centro y el texto de instrucciones "Press Space, Click, or Tap to begin"
+    - `drawGameOverScreen()`: dibujar el mensaje de fin de juego y la indicación de reinicio
     - _Requirements: 1.3, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
-  - [ ]* 8.2 Write unit tests for rendering
-    - Test score bar format string: "Score: X | High: Y" with correct values
-    - Test z-order: drawBackground called before drawClouds, before pipes, before drawGhost, before drawScoreBar
-    - Test pipe rendering: green body 60px wide, green cap 68px wide and 20px tall, cap wider than body
-    - Test cloud rendering: drawn at fixed CONFIG.CLOUDS positions with white color
-    - Test START screen: Ghost visible at center, instruction text present
-    - Test canvas initialized to 800x600 internal resolution
+  - [ ]* 8.2 Escribir pruebas unitarias del renderizado
+    - Probar el formato de la barra de puntuación: "Score: X | High: Y" con los valores correctos
+    - Probar el orden de capas: drawBackground se llama antes que drawClouds, antes que las tuberías, antes que drawGhost y antes que drawScoreBar
+    - Probar el dibujo de las tuberías: cuerpo verde de 60 px de ancho, tapa verde de 68 px de ancho y 20 px de alto, tapa más ancha que el cuerpo
+    - Probar el dibujo de las nubes: dibujadas en las posiciones fijas de CONFIG.CLOUDS y en color blanco
+    - Probar la pantalla START: Ghost visible en el centro, texto de instrucciones presente
+    - Probar que el canvas se inicializa con resolución interna de 800x600
     - _Requirements: 1.3, 1.4, 5.2, 8.1-8.6_
 
-- [ ] 9. Checkpoint - Ensure all tests pass
-  - Ensure all tests pass, ask the user if questions arise.
+- [ ] 9. Punto de control: asegurar que todas las pruebas pasen
+  - Asegurar que todas las pruebas pasen y consultar al usuario si surgen dudas.
 
-- [ ] 10. Implement GameEngine module (game loop and state machine)
-  - [ ] 10.1 Implement GameEngine class inline in index.html
-    - Constructor: store canvas and ctx, create subsystem instances (Ghost, PipeSystem, CollisionSystem, ScoreSystem, AudioSystem, Renderer), set state to START, initialize lastTime for delta calculation
-    - `start()`: attach event listeners (keydown for Space, click, touchstart), begin requestAnimationFrame loop
-    - `handleInput()`: route based on state — START: transition to PLAYING + applyJump; PLAYING: applyJump + playJump sound; GAME_OVER: reset() + transition to PLAYING + applyJump
-    - `update(dt)`: when PLAYING — update Ghost, update PipeSystem, check collisions via CollisionSystem, check boundaries, update score via ScoreSystem.checkPipePassed (call AudioSystem.playPoint() when a pipe is passed), transition to GAME_OVER on collision/boundary hit
-    - `render()`: delegate to Renderer.render() with current state, ghost, pipes, scores
-    - `transitionTo(newState)`: update state, trigger side effects (on GAME_OVER: call ScoreSystem.updateHighScore() + AudioSystem.playGameOver())
-    - `reset()`: call ScoreSystem.reset(), PipeSystem.reset(), Ghost.reset(), set state to PLAYING
-    - Game loop: calculate `deltaTime = (timestamp - lastTime) / 1000`, clamp to max ~33ms, call update() and render(), request next frame
+- [ ] 10. Implementar el módulo GameEngine (bucle de juego y máquina de estados)
+  - [ ] 10.1 Implementar la clase GameEngine en línea en index.html
+    - Constructor: guardar canvas y ctx, crear las instancias de los subsistemas (Ghost, PipeSystem, CollisionSystem, ScoreSystem, AudioSystem, Renderer), establecer el estado en START e inicializar lastTime para el cálculo del delta
+    - `start()`: añadir los detectores de eventos (keydown para Space, click, touchstart) e iniciar el bucle de requestAnimationFrame
+    - `handleInput()`: enrutar según el estado: START: pasar a PLAYING + applyJump; PLAYING: applyJump + sonido de salto; GAME_OVER: reset() + pasar a PLAYING + applyJump
+    - `update(dt)`: en PLAYING, actualizar el Ghost, actualizar el PipeSystem, comprobar las colisiones con CollisionSystem, comprobar los límites, actualizar la puntuación con ScoreSystem.checkPipePassed (llamar a AudioSystem.playPoint() cuando se pase una tubería) y pasar a GAME_OVER ante una colisión o un contacto con un límite
+    - `render()`: delegar en Renderer.render() con el estado, el fantasma, las tuberías y las puntuaciones actuales
+    - `transitionTo(newState)`: actualizar el estado y disparar los efectos secundarios (en GAME_OVER: llamar a ScoreSystem.updateHighScore() + AudioSystem.playGameOver())
+    - `reset()`: llamar a ScoreSystem.reset(), PipeSystem.reset() y Ghost.reset(), y establecer el estado en PLAYING
+    - Bucle de juego: calcular `deltaTime = (timestamp - lastTime) / 1000`, limitarlo a un máximo de ~33 ms, llamar a update() y render(), y solicitar el siguiente fotograma
     - _Requirements: 1.1, 1.3, 2.1, 7.1, 7.2, 7.3, 7.4_
-  - [ ]* 10.2 Write property test for game over reset invariant
-    - **Property 13: Game over reset invariant**
+  - [ ]* 10.2 Escribir la prueba de propiedad del invariante de reinicio tras el fin del juego
+    - **Property 13: Invariante de reinicio tras el fin del juego**
     - **Validates: Requirements 7.4**
-    - After restart from GAME_OVER: score is 0, pipe list is empty, ghost at (400, 300) with zero velocity, state is PLAYING
+    - Tras reiniciar desde GAME_OVER: la puntuación es 0, la lista de tuberías está vacía, el fantasma está en (400, 300) con velocidad cero y el estado es PLAYING
 
-- [ ] 11. Implement asset loading and initialization
-  - [ ] 11.1 Implement asset loading with error handling and GameEngine start inline in index.html
-    - Load `assets/ghosty.png` as `Image`, `assets/jump.wav`, `assets/point.wav`, and `assets/game_over.wav` as `Audio` objects
-    - Track loading progress with a counter; only proceed when all four assets loaded (onload/oncanplaythrough)
-    - If any asset fails (onerror): display error message on canvas ("Failed to load game assets. Please refresh the page."), halt initialization (no game loop starts)
-    - On successful load: create GameEngine instance, call `start()`
+- [ ] 11. Implementar la carga de recursos y la inicialización
+  - [ ] 11.1 Implementar en línea en index.html la carga de recursos con gestión de errores y el arranque del GameEngine
+    - Cargar `assets/ghosty.png` como `Image`, y `assets/jump.wav`, `assets/point.wav` y `assets/game_over.wav` como objetos `Audio`
+    - Seguir el progreso de la carga con un contador; continuar solo cuando los cuatro recursos estén cargados (onload/oncanplaythrough)
+    - Si algún recurso falla (onerror): mostrar un mensaje de error en el canvas ("Failed to load game assets. Please refresh the page."), detener la inicialización (no se inicia el bucle de juego)
+    - Si la carga es correcta: crear la instancia de GameEngine y llamar a `start()`
     - _Requirements: 1.1, 1.2, 1.3_
-  - [ ]* 11.2 Write smoke tests for asset loading
-    - Test asset loading success: all assets load, GameEngine starts, START state displayed
-    - Test asset loading failure: one asset fails, error message displayed, game loop does not start
-    - Test initial state is START on page load
+  - [ ]* 11.2 Escribir pruebas de humo de la carga de recursos
+    - Probar la carga correcta: todos los recursos se cargan, GameEngine arranca y se muestra el estado START
+    - Probar el fallo de carga: un recurso falla, se muestra el mensaje de error y el bucle de juego no arranca
+    - Probar que el estado inicial es START al cargar la página
     - _Requirements: 1.1, 1.2, 7.1_
 
-- [ ] 12. Implement responsive canvas scaling
-  - [ ] 12.1 Implement canvas resize handler inline in index.html
-    - Add `window.addEventListener('resize', ...)` listener
-    - On resize: compute available viewport space, scale canvas CSS width/height to fit while preserving 800:600 (4:3) aspect ratio
-    - Internal canvas resolution remains 800x600 (canvas.width/height attributes unchanged); only CSS dimensions change
-    - Call resize handler once on load to fit initial viewport
+- [ ] 12. Implementar el escalado adaptable del canvas
+  - [ ] 12.1 Implementar en línea en index.html el manejador de cambio de tamaño del canvas
+    - Añadir un detector `window.addEventListener('resize', ...)`
+    - Al cambiar el tamaño: calcular el espacio disponible en la ventana y escalar el ancho/alto CSS del canvas para ajustarse conservando la relación de aspecto 800:600 (4:3)
+    - La resolución interna del canvas se mantiene en 800x600 (los atributos canvas.width/height no cambian); solo cambian las dimensiones CSS
+    - Llamar una vez al manejador al cargar para ajustarse a la ventana inicial
     - _Requirements: 9.3_
-  - [ ]* 12.2 Write property test for aspect ratio preservation
-    - **Property 14: Aspect ratio preservation on resize**
+  - [ ]* 12.2 Escribir la prueba de propiedad de la conservación de la relación de aspecto
+    - **Property 14: Conservación de la relación de aspecto al cambiar el tamaño**
     - **Validates: Requirements 9.3**
-    - For any viewport dimensions, scaled canvas CSS aspect ratio remains 4:3 (800:600); internal resolution stays 800x600
+    - Para cualquier dimensión de ventana, la relación de aspecto CSS del canvas escalado se mantiene en 4:3 (800:600); la resolución interna permanece en 800x600
 
-- [ ] 13. Checkpoint - Ensure all tests pass
-  - Ensure all tests pass, ask the user if questions arise.
+- [ ] 13. Punto de control: asegurar que todas las pruebas pasen
+  - Asegurar que todas las pruebas pasen y consultar al usuario si surgen dudas.
 
-- [ ] 14. Integration and wiring
-  - [ ] 14.1 Wire all modules together in the game loop for end-to-end gameplay
-    - Connect input handlers (Spacebar keydown, mouse click, touchstart tap) to `GameEngine.handleInput()`
-    - Verify state transitions: START → PLAYING (on input), PLAYING → GAME_OVER (on collision or boundary), GAME_OVER → PLAYING (on restart input)
-    - Verify update loop integrates: Ghost physics, pipe scrolling, collision checks, score updates all run per frame during PLAYING
-    - Verify render loop integrates: background, clouds, pipes, ghost, score bar drawn in correct z-order each frame
-    - Verify game-over side effects: high score updated and persisted, game over sound played
-    - Ensure no orphaned code; all modules are instantiated and used through GameEngine
+- [ ] 14. Integración y conexión
+  - [ ] 14.1 Conectar todos los módulos en el bucle de juego para una jugabilidad de extremo a extremo
+    - Conectar los manejadores de entrada (keydown de la barra espaciadora, clic del ratón, toque con touchstart) con `GameEngine.handleInput()`
+    - Verificar las transiciones de estado: START → PLAYING (con la entrada), PLAYING → GAME_OVER (por colisión o límite), GAME_OVER → PLAYING (con la entrada de reinicio)
+    - Verificar que el bucle de actualización integra: la física del Ghost, el desplazamiento de las tuberías, las comprobaciones de colisión y las actualizaciones de puntuación se ejecutan en cada fotograma durante PLAYING
+    - Verificar que el bucle de renderizado integra: fondo, nubes, tuberías, fantasma y barra de puntuación se dibujan en el orden de capas correcto en cada fotograma
+    - Verificar los efectos secundarios del fin de juego: la puntuación máxima se actualiza y se guarda, y se reproduce el sonido de fin de juego
+    - Asegurar que no quede código huérfano; todos los módulos se instancian y se usan a través de GameEngine
     - _Requirements: 2.1, 5.4, 7.1, 7.2, 7.3, 7.4_
-  - [ ]* 14.2 Write integration tests for full game cycle
-    - Test full game cycle: START → PLAYING (on input) → GAME_OVER (on collision) → PLAYING (on restart)
-    - Test START → PLAYING transition on jump input
-    - Test localStorage write on high score update (mocked localStorage)
-    - Test audio playback triggered on jump event (mocked Audio)
-    - Test audio playback triggered on pipe-passed/point event (mocked Audio)
-    - Test audio playback triggered on game over event (mocked Audio)
-    - Test audio failure does not crash the game or change state
+  - [ ]* 14.2 Escribir pruebas de integración del ciclo de juego completo
+    - Probar el ciclo completo: START → PLAYING (con la entrada) → GAME_OVER (por colisión) → PLAYING (con el reinicio)
+    - Probar la transición START → PLAYING con la entrada de salto
+    - Probar la escritura en localStorage al actualizar la puntuación máxima (localStorage simulado)
+    - Probar que la reproducción de audio se dispara en el evento de salto (Audio simulado)
+    - Probar que la reproducción de audio se dispara en el evento de tubería superada/punto (Audio simulado)
+    - Probar que la reproducción de audio se dispara en el evento de fin de juego (Audio simulado)
+    - Probar que un fallo de audio no bloquea el juego ni cambia el estado
     - _Requirements: 5.4, 6.1, 6.2, 6.3, 7.1-7.4_
 
-- [ ] 15. MVP checkpoint - Ensure all tests pass
-  - Ensure all tests pass, ask the user if questions arise.
+- [ ] 15. Punto de control del MVP: asegurar que todas las pruebas pasen
+  - Asegurar que todas las pruebas pasen y consultar al usuario si surgen dudas.
 
-- [ ] 16. Death flash effect (Nice-to-Have)
-  - [ ] 16.1 Implement white flash overlay on game over transition
-    - Add `flashAlpha` state variable (0.0–1.0) to Renderer; initialized to `0` during normal play
-    - When GameEngine transitions to GAME_OVER, set `flashAlpha = 1.0` and start the death sequence (a sub-phase of GAME_OVER, not a fourth `GameState`; Requirement 7.1 allows exactly three states)
-    - Each frame while `flashAlpha > 0`: draw white `fillRect` over full canvas using `globalAlpha = flashAlpha`, then decrement `flashAlpha` by `FLASH_FADE_RATE * dt` (rate chosen so flash lasts ~400 ms)
-    - Block restart input while flash is active
-    - When `flashAlpha` reaches 0, proceed to show the GAME_OVER screen (or trigger death animation if implemented)
-    - Define `CONFIG.FLASH_FADE_RATE` constant (e.g., `2.5` for ~400 ms duration)
-    - On restart, reset `flashAlpha` to `0` so the flash does not replay in the next round
+- [ ] 16. Efecto de destello de muerte (opcional)
+  - [ ] 16.1 Implementar la superposición de destello blanco en la transición a fin de juego
+    - Añadir la variable de estado `flashAlpha` (0,0–1,0) al Renderer; inicializada en `0` durante el juego normal
+    - Cuando GameEngine pase a GAME_OVER, establecer `flashAlpha = 1.0` e iniciar la secuencia de muerte (una subfase de GAME_OVER, no un cuarto `GameState`; el Requisito 7.1 permite exactamente tres estados)
+    - En cada fotograma mientras `flashAlpha > 0`: dibujar un `fillRect` blanco sobre todo el canvas con `globalAlpha = flashAlpha` y luego decrementar `flashAlpha` en `FLASH_FADE_RATE * dt` (tasa elegida para que el destello dure ~400 ms)
+    - Bloquear la entrada de reinicio mientras el destello esté activo
+    - Cuando `flashAlpha` llegue a 0, pasar a mostrar la pantalla GAME_OVER (o iniciar la animación de muerte si está implementada)
+    - Definir la constante `CONFIG.FLASH_FADE_RATE` (p. ej., `2.5` para una duración de ~400 ms)
+    - Al reiniciar, poner `flashAlpha` en `0` para que el destello no se repita en la siguiente ronda
     - _Requirements: 11.1, 11.2, 11.3, 11.5_
 
-- [ ] 17. Death animation (Nice-to-Have)
-  - [ ] 17.1 Implement ghost fly-out animation on game over
-    - Add `isDying`, `dyingOpacity`, and `dyingVelocityY` fields to Ghost (or manage in GameEngine)
-    - After the death flash completes (`flashAlpha === 0`): set `ghost.isDying = true`, `ghost.dyingOpacity = 1.0`, `ghost.dyingVelocityY = -200` (px/s constant upward)
-    - Each frame while `isDying`: update `ghost.y += ghost.dyingVelocityY * dt` and `ghost.dyingOpacity -= CONFIG.DEATH_ANIM_FADE_RATE * dt`; clamp to 0
-    - In `Renderer.drawGhost()`: when `isDying`, apply `ctx.globalAlpha = ghost.dyingOpacity` before drawing sprite, restore after
-    - Simultaneously fade in GAME_OVER title: increment `gameOverTitleAlpha` from 0 to 1 over the same duration
-    - In `Renderer.drawGameOverScreen()`: use `gameOverTitleAlpha` for title opacity; show restart prompt only when `isDying === false`
-    - Animation ends when `ghost.y + ghost.height < 0` or `ghost.dyingOpacity <= 0`; set `isDying = false` and unlock restart input
-    - Animation must complete within 1.5 seconds (`CONFIG.DEATH_ANIM_FADE_RATE` tuned accordingly)
-    - On restart (`GameEngine.reset()` / `Ghost.reset()`): clear `isDying`, reset `dyingOpacity` to `1.0` and `gameOverTitleAlpha` to `0`, so the Ghost is visible again in the next round
+- [ ] 17. Animación de muerte (opcional)
+  - [ ] 17.1 Implementar la animación de salida volando del fantasma al terminar el juego
+    - Añadir los campos `isDying`, `dyingOpacity` y `dyingVelocityY` al Ghost (o gestionarlos en GameEngine)
+    - Después de que termine el destello de muerte (`flashAlpha === 0`): establecer `ghost.isDying = true`, `ghost.dyingOpacity = 1.0` y `ghost.dyingVelocityY = -200` (px/s constantes hacia arriba)
+    - En cada fotograma mientras `isDying`: actualizar `ghost.y += ghost.dyingVelocityY * dt` y `ghost.dyingOpacity -= CONFIG.DEATH_ANIM_FADE_RATE * dt`; limitar a 0
+    - En `Renderer.drawGhost()`: cuando `isDying`, aplicar `ctx.globalAlpha = ghost.dyingOpacity` antes de dibujar el sprite y restaurarlo después
+    - Simultáneamente, hacer aparecer progresivamente el título de GAME_OVER: incrementar `gameOverTitleAlpha` de 0 a 1 durante la misma duración
+    - En `Renderer.drawGameOverScreen()`: usar `gameOverTitleAlpha` para la opacidad del título; mostrar la indicación de reinicio solo cuando `isDying === false`
+    - La animación termina cuando `ghost.y + ghost.height < 0` o `ghost.dyingOpacity <= 0`; establecer `isDying = false` y desbloquear la entrada de reinicio
+    - La animación debe completarse en 1,5 segundos (`CONFIG.DEATH_ANIM_FADE_RATE` ajustado en consecuencia)
+    - Al reiniciar (`GameEngine.reset()` / `Ghost.reset()`): borrar `isDying`, restablecer `dyingOpacity` a `1.0` y `gameOverTitleAlpha` a `0`, para que el Ghost vuelva a ser visible en la siguiente ronda
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 11.4_
 
 ## Notes
 
-- Tasks marked with `*` are optional and can be skipped for faster MVP
-- Each task references specific requirements for traceability
-- Checkpoints ensure incremental validation at key breakpoints
-- All 14 correctness properties from the design are covered as individual property test sub-tasks
-- Property tests use `fast-check` with minimum 100 iterations per property
-- Unit tests cover rendering behavior, score bar format, and specific UI examples
-- Integration tests verify side-effect operations (localStorage, Audio) with mocked browser APIs
-- All game logic is inline in `index.html`; test access to classes is provided via `test/setup.js` helper that evaluates the inline script in a mocked context
-- The game runs by opening `index.html` directly in any modern browser via `file://` protocol
-- No external runtime libraries or build tools are required; only dev dependencies (vitest, fast-check) for testing
+- Las tareas marcadas con `*` son opcionales y se pueden omitir para obtener un MVP más rápido
+- Cada tarea hace referencia a requisitos concretos para garantizar la trazabilidad
+- Los puntos de control aseguran una validación incremental en hitos clave
+- Las 14 propiedades de corrección del diseño están cubiertas como subtareas individuales de pruebas de propiedad
+- Las pruebas de propiedad usan `fast-check` con un mínimo de 100 iteraciones por propiedad
+- Las pruebas unitarias cubren el comportamiento de renderizado, el formato de la barra de puntuación y ejemplos concretos de la interfaz
+- Las pruebas de integración verifican las operaciones con efectos secundarios (localStorage, Audio) con APIs de navegador simuladas
+- Toda la lógica del juego está en línea en `index.html`; el acceso a las clases desde las pruebas lo proporciona la función auxiliar de `test/setup.js`, que evalúa el script en línea en un contexto simulado
+- El juego se ejecuta abriendo `index.html` directamente en cualquier navegador moderno mediante el protocolo `file://`
+- No se requieren bibliotecas de ejecución externas ni herramientas de compilación; solo dependencias de desarrollo (vitest, fast-check) para las pruebas
 
 ## Task Dependency Graph
 
